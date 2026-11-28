@@ -563,7 +563,13 @@ function DiscoverFeed({ userId }: { userId: string }) {
                       i === 0 ? 'sparkles-outline' : i === 1 ? 'restaurant-outline' : 'walk-outline'
                     }
                     size={17}
-                    color={filter === f.value ? colors.bg : colors.text}
+                    color={
+                      filter === f.value
+                        ? colors.bg
+                        : f.value === 'all'
+                          ? colors.secondaryAccent
+                          : colors.text
+                    }
                   />
                   <Text
                     style={[styles.categoryText, filter === f.value && styles.categorySelectedText]}

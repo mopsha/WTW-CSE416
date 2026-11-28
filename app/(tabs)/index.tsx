@@ -222,7 +222,12 @@ function PicksHome({ userId }: { userId: string }) {
         </View>
       ) : picks ? (
         <View style={s.emptyPicks}>
-          <Ionicons name="calendar-outline" size={20} color={colors.muted} accessible={false} />
+          <Ionicons
+            name="calendar-outline"
+            size={20}
+            color={colors.secondaryAccent}
+            accessible={false}
+          />
           <View style={s.emptyCopy}>
             <Text style={s.emptyTitle}>No active picks</Text>
             <Text style={s.caption}>Start one above or join with a code.</Text>

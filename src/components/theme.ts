@@ -13,6 +13,7 @@ export const colors = {
   muted: '#AAA8AE',
   border: '#303034',
   primary: '#FF4F6D',
+  secondaryAccent: '#9FA8FF',
   primaryText: '#FFFFFF',
   yes: '#2BD98B',
   maybe: '#4DA3FF',
