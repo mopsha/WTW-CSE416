@@ -11,6 +11,12 @@ requests. Invalid values and counter-storage failures fail closed. Failed/timeou
 requests still consume a reservation. A two-category Discover request may use two
 calls; a cache of Google IDs cannot supply current display content by itself.
 
+Discover location autocomplete and Details share a 20-call allowance per account
+per UTC day. The server-side `GOOGLE_LOCATION_DAILY_CALL_CAP` defaults to 150.
+Location calls also count against the shared Google cap and can use at most 10%
+of it, rounded down. With a shared cap of 2,000, the defaults leave 1,850 calls
+available for core traffic. A location cap of zero disables location calls.
+
 The application cap counts requests, not dollars, and does not cover console or
 other applications using the same Google project. Google bills according to the
 requested fields/SKUs. The project administrator must configure provider-side
