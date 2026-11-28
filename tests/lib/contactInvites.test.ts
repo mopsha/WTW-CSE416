@@ -146,15 +146,20 @@ test('a dismissed picker can be reopened without a stale cancellation affecting 
 
 test('a configured HTTPS destination accompanies the public username and installed-app link', () => {
   const { contactInvitation } = load();
-  expect(contactInvitation('alex', ' https://apps.apple.com/ ')).toEqual({
+  expect(contactInvitation('alex', ' https://install.wtw.dev/ ')).toEqual({
     installedOnly: false,
-    message: 'Find me as @alex on WTW!\nGet WTW: https://apps.apple.com/\nOpen WTW: wtw://friends',
+    message: 'Find me as @alex on WTW!\nGet WTW: https://install.wtw.dev/\nOpen WTW: wtw://friends',
   });
 });
 
 test.each([
   '',
   'bad-url',
+  'wtw://friends',
+  'https://apps.apple.com/',
+  'https://apps.apple.com/us/app/wtw/idYOUR_APP_ID',
+  'https://play.google.com/store/apps',
+  'https://play.google.com/store/apps/details?id=com.example.wtw',
   'http://example.com',
   'https:///example.com/install',
   'https://user:secret@example.com/install',
@@ -170,4 +175,22 @@ test.each([
     message:
       'Find friends on WTW!\nFor people who already have WTW installed.\nOpen WTW: wtw://friends',
   });
+});
+
+test('missing deployment configuration preserves native sharing for existing users', async () => {
+  const env = jest.replaceProperty(process, 'env', {
+    ...process.env,
+    EXPO_PUBLIC_WTW_INSTALL_URL: undefined,
+  });
+  try {
+    const { contactInvitation, shareInvite } = load();
+    const invitation = contactInvitation('alex');
+    expect(invitation.installedOnly).toBe(true);
+    expect(invitation.message).not.toContain('Get WTW:');
+    mockShare.mockResolvedValue({ action: 'sharedAction' });
+    expect(await shareInvite(invitation.message)).toBe(true);
+    expect(mockShare).toHaveBeenCalledWith({ message: invitation.message });
+  } finally {
+    env.restore();
+  }
 });

@@ -35,6 +35,22 @@ function publicInstallLink(value?: string): string | null {
       /\.(?:localhost|local|internal|test|invalid|example|onion|home|lan|corp)$/.test(host)
     )
       return null;
+    // Store homepages cannot install this app. Custom install landing pages may use the root path.
+    if (
+      (host === 'apps.apple.com' || host === 'itunes.apple.com') &&
+      !/^\/(?:[a-z]{2}\/)?app\/(?:[^/]+\/)?id[1-9]\d*\/?$/i.test(url.pathname)
+    )
+      return null;
+    if (host === 'play.google.com') {
+      const packageId = url.searchParams.get('id');
+      if (
+        url.pathname !== '/store/apps/details' ||
+        !packageId ||
+        !/^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+$/i.test(packageId) ||
+        /(?:^|\.)example(?:\.|$)/i.test(packageId)
+      )
+        return null;
+    }
     return url.href;
   } catch {
     return null;

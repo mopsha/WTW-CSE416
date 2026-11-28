@@ -23,7 +23,12 @@ import { ProfileProvider, useProfile } from '@/hooks/useProfile';
 import { auth } from '@/lib/auth';
 import { hasSeenIntro, markIntroSeen } from '@/lib/intro';
 import { configureNotifications, onNotificationTap } from '@/lib/notify';
-import { clearPendingFriends, setPendingFriends, takePendingFriends } from '@/lib/pendingFriends';
+import {
+  bindPendingFriends,
+  clearPendingFriends,
+  setPendingFriends,
+  takePendingFriends,
+} from '@/lib/pendingFriends';
 import { takePendingInvite, setPendingInvite } from '@/lib/pendingInvite';
 import { takePendingJoin } from '@/lib/pendingJoin';
 import { registerForPush } from '@/lib/push';
@@ -105,21 +110,23 @@ function RootStack() {
   }, [ready, inApp]);
 
   useEffect(() => {
+    // Claim the handoff as soon as auth settles, including while the profile is loading.
+    if (!loading) bindPendingFriends(userId ?? null);
     if (pathname !== '/friend-invite') {
       friendsRoute.current = 'new';
       if (ready && !userId && pathname !== '/sign-in') clearPendingFriends();
       return;
     }
-    if (!ready || friendsRoute.current === 'leaving') return;
+    if (loading || friendsRoute.current === 'leaving') return;
     if (friendsRoute.current === 'new') {
       friendsRoute.current = 'pending';
       setPendingFriends(userId ?? null);
     }
-    if (!userId || needsName) {
+    if (ready && (!userId || needsName)) {
       friendsRoute.current = 'leaving';
       router.replace(userId ? '/welcome' : '/sign-in');
     }
-  }, [ready, pathname, userId, needsName]);
+  }, [loading, ready, pathname, userId, needsName]);
 
   // Resume links after the authenticated stack and first-run setup are ready.
   useEffect(() => {
