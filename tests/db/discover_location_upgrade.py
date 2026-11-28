@@ -1,4 +1,4 @@
-"""Test the 0061/0062 upgrade in a disposable local PostgreSQL database.
+"""Test the 0061 upgrade in a disposable local PostgreSQL database.
 
 Pass --pre-migrated after a local Supabase reset through the last pre-0061
 migration without seed data. Otherwise this script applies the preceding
@@ -93,53 +93,65 @@ def apply_preceding_migrations(args, root, parser, run):
 
 
 def check_concurrent_usage(run):
-    accounts = (uuid4(), uuid4())
+    accounts = tuple(uuid4() for _ in range(8))
 
     def reserve(index):
         account = accounts[index % len(accounts)]
         return account, run(
             f"""set role service_role;
             select case when public.consume_user_limit('discover_location','{account}')
-              then case when public.consume_location_provider_call(100) then 'provider' else 'account' end
+              then case when public.consume_location_provider_call(2000) then 'provider' else 'account' end
               else 'denied' end;"""
         )
 
     try:
         run(
             "insert into public.rate_limit_counters(scope,subject,bucket,calls) values "
-            + ','.join(f"('discover_location','{account}','2000-01-01',60)" for account in accounts)
+            + ','.join(f"('discover_location','{account}','2000-01-01',20)" for account in accounts)
         )
         with ThreadPoolExecutor(max_workers=8) as pool:
             first = pool.submit(reserve, 0)
             cleanup = pool.submit(run, 'set role service_role; select public.purge_discover_location_limits();')
-            core = pool.submit(run, 'set role service_role; select public.consume_provider_call(100);')
-            reservations = [first.result(), *pool.map(reserve, range(1, 160))]
-            if cleanup.result() != '2' or core.result() != 't':
+            core = pool.submit(run, 'set role service_role; select public.consume_provider_call(2000);')
+            reservations = [first.result(), *pool.map(reserve, range(1, 200))]
+            if cleanup.result() != str(len(accounts)) or core.result() != 't':
                 raise AssertionError('Concurrent cleanup or core provider reservation failed')
         for account in accounts:
             outcomes = [value for owner, value in reservations if owner == account]
-            if outcomes.count('denied') != 20:
-                raise AssertionError('A concurrent account did not receive exactly 60 of 80 attempts')
-        if sum(value == 'provider' for _, value in reservations) != 10:
-            raise AssertionError('Concurrent accounts did not share exactly 10 location provider calls')
+            if outcomes.count('denied') != 5:
+                raise AssertionError('A concurrent account did not receive exactly 20 of 25 attempts')
+        if sum(value == 'provider' for _, value in reservations) != 150:
+            raise AssertionError('Concurrent accounts did not share exactly 150 location provider calls')
         run("""
             set role service_role;
             do $$ begin
-              for i in 1..89 loop
-                if not public.consume_provider_call(100) then
-                  raise exception 'Core could not use all 90 calls left by location discovery';
+              for i in 1..1849 loop
+                if not public.consume_provider_call(2000) then
+                  raise exception 'Core could not use all 1850 calls left by location discovery';
                 end if;
               end loop;
-              if public.consume_provider_call(100) or public.consume_location_provider_call(100) then
+              if public.consume_provider_call(2000) or public.consume_location_provider_call(2000) then
                 raise exception 'Concurrent reservations exceeded the aggregate cap';
               end if;
             end $$;
         """)
-        print('PASS: concurrent accounts share 10 location calls and leave 90 core calls')
+        print('PASS: concurrent accounts share 150 location calls and leave 1850 core calls')
+        run("update public.provider_usage set calls = 1995, location_calls = 0 where provider = 'google';")
+
+        def reserve_at_cap(index):
+            call = 'consume_provider_call' if index % 2 == 0 else 'consume_location_provider_call'
+            return run(f"set role service_role; select public.{call}(2000);")
+
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            if list(pool.map(reserve_at_cap, range(32))).count('t') != 5:
+                raise AssertionError('Concurrent core and location requests did not stop at the shared cap')
+        if run("select calls from public.provider_usage where provider = 'google';") != '2000':
+            raise AssertionError('Shared counter does not match admitted requests')
+        print('PASS: concurrent core and location requests stop at the 2000-call aggregate cap')
     finally:
         run(f"""
             delete from public.rate_limit_counters where scope = 'discover_location'
-              and subject in ('{accounts[0]}', '{accounts[1]}');
+              and subject in ({','.join(repr(str(account)) for account in accounts)});
             delete from public.provider_usage where provider = 'google';
         """)
 

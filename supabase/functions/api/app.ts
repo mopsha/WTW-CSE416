@@ -1,6 +1,7 @@
 import { bodyLimit } from 'hono/body-limit';
 import {
   parseLocationQuery,
+  parseLocationSessionToken,
   validDiscoverLocationId,
   type DiscoverLocationSuggestion,
   type ResolvedDiscoverLocation,
@@ -191,8 +192,8 @@ export function createApp(
     discoverPool?: PoolBuilder;
     discoverPhoto?: ResolvePhoto;
     discoverLocations?: {
-      suggest(query: string, signal?: AbortSignal): Promise<DiscoverLocationSuggestion[]>;
-      resolve(id: string, signal?: AbortSignal): Promise<ResolvedDiscoverLocation | null>;
+      suggest(query: string, signal?: AbortSignal, sessionToken?: string): Promise<DiscoverLocationSuggestion[]>;
+      resolve(id: string, signal?: AbortSignal, sessionToken?: string): Promise<ResolvedDiscoverLocation | null>;
     };
     discoverStore?: {
       preferences(userId: string): Promise<DiscoverPreferences>;
@@ -422,12 +423,14 @@ export function createApp(
     async (c) => {
       c.header('Cache-Control', 'private, no-store');
       const user = await deps.getUser(c.req.raw);
-      const query = parseLocationQuery(await c.req.json().catch(() => null));
+      const body = await c.req.json().catch(() => null);
+      const query = parseLocationQuery(body);
+      const sessionToken = parseLocationSessionToken(body?.sessionToken);
       if (!deps.discoverLocations || !deps.checkLimit)
         throw new ApiError(503, 'LOCATION_UNAVAILABLE', 'Location search is unavailable');
       await deps.checkLimit('discover_location', user.id);
       const suggestions = await deps.discoverLocations
-        .suggest(query, c.req.raw.signal)
+        .suggest(query, c.req.raw.signal, sessionToken)
         .catch(() => {
           throw new ApiError(503, 'LOCATION_UNAVAILABLE', 'Location search is unavailable');
         });
@@ -438,12 +441,13 @@ export function createApp(
     c.header('Cache-Control', 'private, no-store');
     const user = await deps.getUser(c.req.raw);
     const id = c.req.param('id');
+    const sessionToken = parseLocationSessionToken(c.req.query('sessionToken'));
     if (!validDiscoverLocationId(id))
       throw new ApiError(400, 'INVALID_INPUT', 'Invalid location identifier');
     if (!deps.discoverLocations || !deps.checkLimit)
       throw new ApiError(503, 'LOCATION_UNAVAILABLE', 'Location search is unavailable');
     await deps.checkLimit('discover_location', user.id);
-    const location = await deps.discoverLocations.resolve(id, c.req.raw.signal).catch(() => {
+    const location = await deps.discoverLocations.resolve(id, c.req.raw.signal, sessionToken).catch(() => {
       throw new ApiError(503, 'LOCATION_UNAVAILABLE', 'Could not look up that location');
     });
     if (!location) throw new ApiError(404, 'LOCATION_NOT_FOUND', 'That location is unavailable');

@@ -39,9 +39,10 @@ const googleLocation = () =>
   new GoogleProvider(Deno.env.get('GOOGLE_PLACES_API_KEY') ?? '', googleLocationHttp);
 
 export const discoverLocations = {
-  suggest: (query: string, signal?: AbortSignal) =>
-    googleLocation().suggestDiscoverLocations(query, signal),
-  resolve: (id: string, signal?: AbortSignal) => googleLocation().resolveDiscoverLocation(id, signal),
+  suggest: (query: string, signal?: AbortSignal, sessionToken?: string) =>
+    googleLocation().suggestDiscoverLocations(query, signal, sessionToken),
+  resolve: (id: string, signal?: AbortSignal, sessionToken?: string) =>
+    googleLocation().resolveDiscoverLocation(id, signal, sessionToken),
 };
 
 /** Fills in a Pick's Google places on each read, against the same daily cap. */

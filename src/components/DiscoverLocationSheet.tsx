@@ -1,3 +1,4 @@
+import 'react-native-get-random-values';
 import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -18,7 +19,7 @@ import {
   type DiscoverLocationSuggestion,
   type ResolvedDiscoverLocation,
 } from '@shared/api/discoverLocation.ts';
-import { api } from '@/lib/api';
+import { api, ApiError } from '@/lib/api';
 import { USE_MOCK } from '@/lib/config';
 import { haptic } from '@/lib/haptics';
 import { currentLocation } from '@/lib/locationSearch';
@@ -29,12 +30,16 @@ import { colors, fonts, MIN_TARGET, radius, space, type } from './theme';
 const DEBOUNCE_MS = 350;
 const LOCATION_TIMEOUT_MS = 8000;
 
+function locationError(error: unknown, fallback: string): string {
+  return error instanceof ApiError && error.code === 'RATE_LIMITED' ? error.message : fallback;
+}
+
 interface Props {
   area: DiscoverArea | null;
   viewer: string;
   restoreError: boolean;
   onClose: () => void;
-  onSelect: (location: ResolvedDiscoverLocation) => boolean;
+  onSelect: (location: ResolvedDiscoverLocation, searchLabel: string) => boolean;
   onCurrent: (center: LatLng) => void;
   onFallback: () => void;
 }
@@ -58,6 +63,7 @@ export function DiscoverLocationSheet({
   const search = useRef<AbortController | null>(null);
   const resolution = useRef<AbortController | null>(null);
   const gpsId = useRef(0);
+  const session = useRef<string | undefined>(undefined);
   const term = query.trim();
 
   useEffect(() => {
@@ -76,8 +82,11 @@ export function DiscoverLocationSheet({
     search.current = controller;
     const timer = setTimeout(() => {
       if (signal.aborted) return;
+      session.current ??= Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
+        byte.toString(16).padStart(2, '0'),
+      ).join('');
       void api
-        .suggestDiscoverLocations(term, viewer, signal)
+        .suggestDiscoverLocations(term, viewer, signal, session.current)
         .then(({ suggestions }) => {
           if (signal.aborted) return;
           setResults(suggestions);
@@ -87,9 +96,11 @@ export function DiscoverLocationSheet({
               : 'No locations found. Try a city, ZIP code, or full address.',
           );
         })
-        .catch(() => {
+        .catch((error: unknown) => {
           if (!signal.aborted)
-            setSearchNote('Location search is unavailable. Try again in a moment.');
+            setSearchNote(
+              locationError(error, 'Location search is unavailable. Try again in a moment.'),
+            );
         })
         .finally(() => {
           if (!signal.aborted) setSearching(false);
@@ -120,14 +131,19 @@ export function DiscoverLocationSheet({
     resolution.current = controller;
     setResolvingId(result.id);
     setSearchNote(null);
+    const token = session.current;
+    session.current = undefined;
     try {
-      const { location } = await api.resolveDiscoverLocation(result.id, viewer, signal);
+      const { location } = await api.resolveDiscoverLocation(result.id, viewer, signal, token);
       if (signal.aborted) return;
-      if (location?.id !== result.id || !onSelect(location)) throw new Error('Invalid location');
+      if (location?.id !== result.id || !onSelect(location, term))
+        throw new Error('Invalid location');
       close();
-    } catch {
+    } catch (error) {
       if (!signal.aborted)
-        setSearchNote('Couldn’t use that location. Choose another result or try again.');
+        setSearchNote(
+          locationError(error, 'Couldn’t use that location. Choose another result or try again.'),
+        );
     } finally {
       if (!signal.aborted) setResolvingId(null);
     }
@@ -225,6 +241,7 @@ export function DiscoverLocationSheet({
         <TextInput
           value={query}
           onChangeText={(value) => {
+            if (!value.trim()) session.current = undefined;
             setQuery(value);
             if (value.trim() === term) return;
             search.current?.abort();

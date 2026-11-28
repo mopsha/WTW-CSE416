@@ -338,12 +338,13 @@ export class GoogleProvider implements PlaceProvider {
   async suggestDiscoverLocations(
     query: string,
     signal?: AbortSignal,
+    sessionToken?: string,
   ): Promise<DiscoverLocationSuggestion[]> {
     const raw = record(
       await this.request(
         'places:autocomplete',
         'suggestions.placePrediction.placeId,suggestions.placePrediction.text.text,suggestions.placePrediction.structuredFormat.mainText.text,suggestions.placePrediction.structuredFormat.secondaryText.text,suggestions.placePrediction.types',
-        { method: 'POST', body: JSON.stringify({ input: query }) },
+        { method: 'POST', body: JSON.stringify({ input: query, sessionToken }) },
         signal,
       ),
     );
@@ -374,11 +375,12 @@ export class GoogleProvider implements PlaceProvider {
   async resolveDiscoverLocation(
     id: string,
     signal?: AbortSignal,
+    sessionToken?: string,
   ): Promise<ResolvedDiscoverLocation | null> {
     if (!validDiscoverLocationId(id)) throw new Error('Invalid place ID');
     const place = record(
       await this.request(
-        `places/${encodeURIComponent(id)}`,
+        `places/${encodeURIComponent(id)}${sessionToken ? `?sessionToken=${encodeURIComponent(sessionToken)}` : ''}`,
         'id,formattedAddress,location,types,attributions',
         { method: 'GET' },
         signal,

@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import React from 'react';
 import { AppState, FlatList, Text, Switch } from 'react-native';
 import DiscoverScreen from '../../app/(tabs)/discover';
-import { api } from '@/lib/api';
+import { api, ApiError } from '@/lib/api';
 import { clearPhotoCache } from '@/lib/photoCache';
 import { CAMPUS } from '@/lib/places';
 import type { Candidate } from '@shared/places/types.ts';
@@ -12,7 +12,7 @@ import type {
   ResolvedDiscoverLocation,
 } from '@shared/api/discoverLocation.ts';
 
-let mockUser = 'me';
+let mockUser: string | null = 'me';
 const { create, act } = jest.requireActual('react-test-renderer');
 jest.mock('@expo/vector-icons', () => ({ Ionicons: () => null }));
 jest.mock('expo-router', () => ({
@@ -23,8 +23,11 @@ jest.mock('@/lib/locationSearch', () => ({
   currentLocation: jest.fn(),
   areaName: jest.fn(),
 }));
-jest.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ session: { user: { id: mockUser } } }) }));
+jest.mock('@/hooks/useAuth', () => ({
+  useAuth: () => ({ session: mockUser ? { user: { id: mockUser } } : null }),
+}));
 jest.mock('@/lib/api', () => ({
+  ApiError: jest.requireActual('@/lib/api').ApiError,
   api: {
     discover: jest.fn(),
     suggestDiscoverLocations: jest.fn(),
@@ -962,12 +965,21 @@ describe('Discover search location', () => {
     expect(jest.mocked(api.discover).mock.lastCall?.[0]).toEqual(
       expect.objectContaining({ ...city.center, sort: 'nearest' }),
     );
-    expect(AsyncStorage.setItem).toHaveBeenCalledWith('wtw.discover-area.v1.me', city.id);
+    expect(JSON.parse((await AsyncStorage.getItem('wtw.discover-area.v1.me'))!)).toEqual({
+      version: 1,
+      id: city.id,
+      label: 'Boston',
+      center: city.center,
+      resolvedAt: expect.any(Number),
+    });
     await act(async () => tree.unmount());
     jest.mocked(api.discover).mockClear();
     jest.mocked(currentLocation).mockClear();
-    jest.mocked(api.resolveDiscoverLocation).mockResolvedValueOnce({ location: resolved(city) });
+    jest.mocked(api.resolveDiscoverLocation).mockClear();
+    jest.mocked(api.suggestDiscoverLocations).mockClear();
     const restored = await mount();
+    expect(api.resolveDiscoverLocation).not.toHaveBeenCalled();
+    expect(api.suggestDiscoverLocations).not.toHaveBeenCalled();
     expect(currentLocation).not.toHaveBeenCalled();
     expect(api.discover).toHaveBeenCalledTimes(1);
     expect(jest.mocked(api.discover).mock.lastCall?.[0]).toEqual(
@@ -1012,7 +1024,9 @@ describe('Discover search location', () => {
     expect(jest.mocked(api.discover).mock.lastCall?.[0]).toEqual(
       expect.objectContaining(city.center),
     );
-    expect(await AsyncStorage.getItem('wtw.discover-area.v1.me')).toBe(city.id);
+    expect(JSON.parse((await AsyncStorage.getItem('wtw.discover-area.v1.me'))!)).toEqual(
+      expect.objectContaining({ id: city.id, center: city.center }),
+    );
     expect(tree.root.findByProps({ accessibilityLabel: locationInput })).toBeDefined();
     await act(async () => press(tree, 'Clear saved location and use Stony Brook'));
     expect(jest.mocked(api.discover).mock.lastCall?.[0]).toEqual(expect.objectContaining(CAMPUS));
@@ -1054,6 +1068,28 @@ describe('Discover search location', () => {
     await act(async () => tree.unmount());
   });
 
+  test('starts a new session when the search is cleared and displays the daily quota error', async () => {
+    const tree = await mount();
+    await act(async () => press(tree, 'Change search location'));
+    jest.mocked(api.suggestDiscoverLocations).mockResolvedValueOnce({ suggestions: [city] });
+    await typeLocation(tree, 'Boston');
+    await act(async () => jest.advanceTimersByTime(350));
+    const first = jest.mocked(api.suggestDiscoverLocations).mock.lastCall?.[3];
+
+    await typeLocation(tree, '');
+    const message = 'Daily location search limit reached. Try again tomorrow (UTC).';
+    jest
+      .mocked(api.suggestDiscoverLocations)
+      .mockRejectedValueOnce(new ApiError('RATE_LIMITED', message, 429));
+    await typeLocation(tree, 'Brooklyn');
+    await act(async () => jest.advanceTimersByTime(350));
+    const second = jest.mocked(api.suggestDiscoverLocations).mock.lastCall?.[3];
+    expect(second).toEqual(expect.any(String));
+    expect(second).not.toBe(first);
+    expect(textOf(tree)).toContain(message);
+    await act(async () => tree.unmount());
+  });
+
   test('debounces typing and rejects obsolete searches and resolutions', async () => {
     const tree = await mount();
     await act(async () => press(tree, 'Change search location'));
@@ -1090,6 +1126,12 @@ describe('Discover search location', () => {
       .mocked(api.resolveDiscoverLocation)
       .mockReturnValueOnce(new Promise((resolve) => (finishResolution = resolve)));
     await selectLocation(tree, city);
+    const token = jest.mocked(api.suggestDiscoverLocations).mock.calls[0]![3];
+    expect(token).toMatch(/^[a-f0-9]{32}$/);
+    expect(jest.mocked(api.suggestDiscoverLocations).mock.calls.map((call) => call[3])).toEqual(
+      Array(4).fill(token),
+    );
+    expect(jest.mocked(api.resolveDiscoverLocation).mock.calls[0]![3]).toBe(token);
     const resolveSignal = jest.mocked(api.resolveDiscoverLocation).mock.calls[0]![2];
     await act(async () => tree.root.findByType('test-sheet').props.onClose());
     expect(resolveSignal.aborted).toBe(true);
@@ -1111,7 +1153,12 @@ describe('Discover search location', () => {
       const calls = jest.mocked(currentLocation).mock.calls.length;
       await typeLocation(tree, 'Boston');
       await act(async () => jest.advanceTimersByTime(350));
-      expect(api.suggestDiscoverLocations).toHaveBeenCalledWith('Boston', 'me', expect.anything());
+      expect(api.suggestDiscoverLocations).toHaveBeenCalledWith(
+        'Boston',
+        'me',
+        expect.anything(),
+        expect.any(String),
+      );
       await selectLocation(tree, city);
       expect(currentLocation).toHaveBeenCalledTimes(calls);
       expect(jest.mocked(api.discover).mock.lastCall?.[0]).toEqual(
@@ -1121,6 +1168,73 @@ describe('Discover search location', () => {
     } finally {
       platform.restore();
     }
+  });
+
+  test('isolates a cached center across account switches and sign-out', async () => {
+    const tree = await mount();
+    await suggestLocation(tree, city);
+    await selectLocation(tree, city);
+    jest.mocked(api.discover).mockClear();
+    jest.mocked(api.resolveDiscoverLocation).mockClear();
+
+    mockUser = null;
+    await act(async () => tree.update(<DiscoverScreen />));
+    expect(tree.toJSON()).toBeNull();
+    expect(api.discover).not.toHaveBeenCalled();
+
+    mockUser = 'other';
+    await act(async () => tree.update(<DiscoverScreen />));
+    expect(api.discover).toHaveBeenCalledWith(
+      expect.objectContaining(CAMPUS),
+      'other',
+      expect.anything(),
+    );
+    expect(textOf(tree)).not.toContain('BOSTON');
+
+    mockUser = 'me';
+    await act(async () => tree.update(<DiscoverScreen />));
+    expect(api.discover).toHaveBeenLastCalledWith(
+      expect.objectContaining(city.center),
+      'me',
+      expect.anything(),
+    );
+    expect(api.resolveDiscoverLocation).not.toHaveBeenCalled();
+    await act(async () => tree.unmount());
+  });
+
+  test('removes corrupt storage and continues with passive GPS', async () => {
+    await AsyncStorage.setItem('wtw.discover-area.v1.me', '{truncated');
+    jest.mocked(currentLocation).mockResolvedValueOnce(CAMPUS);
+    const tree = await mount();
+    expect(currentLocation).toHaveBeenCalledWith({ prompt: false, timeoutMs: 5000 });
+    expect(api.resolveDiscoverLocation).not.toHaveBeenCalled();
+    expect(await AsyncStorage.getItem('wtw.discover-area.v1.me')).toBeNull();
+    await act(async () => tree.unmount());
+  });
+
+  test.each([
+    { center: { lat: 91, lng: 0 }, resolvedAt: Date.now() },
+    { center: city.center, resolvedAt: Date.now() - 31 * 24 * 60 * 60 * 1000 },
+  ])('refreshes invalid or expired cached coordinates before loading the feed', async (cached) => {
+    await AsyncStorage.setItem(
+      'wtw.discover-area.v1.me',
+      JSON.stringify({
+        ...cached,
+        version: 1,
+        id: city.id,
+        label: 'Boston',
+      }),
+    );
+    jest.mocked(api.resolveDiscoverLocation).mockResolvedValueOnce({ location: resolved(city) });
+    const tree = await mount();
+    expect(api.resolveDiscoverLocation).toHaveBeenCalledTimes(1);
+    expect(api.discover).toHaveBeenCalledTimes(1);
+    expect(api.discover).toHaveBeenCalledWith(
+      expect.objectContaining(city.center),
+      'me',
+      expect.anything(),
+    );
+    await act(async () => tree.unmount());
   });
 
   test('rejects invalid coordinates when restoring a saved ID', async () => {

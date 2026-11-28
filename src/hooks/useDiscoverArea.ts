@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import {
   validDiscoverLocationId,
@@ -28,6 +28,27 @@ const FALLBACK_AREA: DiscoverArea = {
   device: false,
 };
 const LOCATE_TIMEOUT_MS = 5000;
+const CACHE_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000;
+
+interface SavedLocation {
+  version: 1;
+  id: string;
+  label: string;
+  center?: LatLng;
+  resolvedAt?: number;
+}
+
+function readSavedLocation(raw: string | null): Partial<SavedLocation> {
+  if (validDiscoverLocationId(raw)) return { id: raw };
+  if (!raw) return {};
+  try {
+    const saved = JSON.parse(raw) as Partial<SavedLocation> | null;
+    if (saved?.version === 1 && validDiscoverLocationId(saved.id)) return saved;
+  } catch {
+    // Ignore malformed local data and continue with passive GPS.
+  }
+  return {};
+}
 
 // Order writes and reads of the same account's choice across tab remounts.
 const pendingWrites = new Map<string, Promise<void>>();
@@ -71,6 +92,25 @@ export function useDiscoverArea(userId: string) {
   const changed = useRef(false);
   const mounted = useRef(false);
   const restoring = useRef<AbortController | null>(null);
+  const persist = useCallback(
+    (saved: SavedLocation | null) => {
+      const write = (pendingWrites.get(key) ?? Promise.resolve()).then(async () => {
+        try {
+          if (saved === null) await AsyncStorage.removeItem(key);
+          else await AsyncStorage.setItem(key, JSON.stringify(saved));
+          if (mounted.current) setStorageError(false);
+        } catch {
+          if (mounted.current) setStorageError(true);
+        }
+      });
+      pendingWrites.set(key, write);
+      void write.then(() => {
+        if (pendingWrites.get(key) === write) pendingWrites.delete(key);
+      });
+      return write;
+    },
+    [key],
+  );
   useEffect(() => {
     mounted.current = true;
     const controller = new AbortController();
@@ -82,15 +122,48 @@ export function useDiscoverArea(userId: string) {
         if (!userId || !isCurrent()) return;
         const stored = await AsyncStorage.getItem(key);
         if (!isCurrent()) return;
-        // Google permits durable storage of the place ID. Resolve fresh details each mount.
-        if (validDiscoverLocationId(stored)) {
-          const { location } = await api.resolveDiscoverLocation(stored, userId, controller.signal);
+        const saved = readSavedLocation(stored);
+        if (saved.id) {
+          const now = Date.now();
+          const label =
+            typeof saved.label === 'string' &&
+            saved.label.trim().length > 0 &&
+            saved.label.length <= 160
+              ? saved.label.trim()
+              : 'Saved location';
+          const cached =
+            saved.resolvedAt !== undefined &&
+            Number.isSafeInteger(saved.resolvedAt) &&
+            saved.resolvedAt <= now &&
+            now - saved.resolvedAt < CACHE_LIFETIME_MS &&
+            validCenter(saved.center);
+          if (cached && saved.center) {
+            setArea(manualArea({ id: saved.id, center: saved.center, label }));
+            return;
+          }
+          if (saved.center !== undefined || saved.resolvedAt !== undefined) {
+            await persist({ version: 1, id: saved.id, label });
+          }
           if (!isCurrent()) return;
-          const manual = manualArea(location, stored);
+          const { location } = await api.resolveDiscoverLocation(
+            saved.id,
+            userId,
+            controller.signal,
+          );
+          if (!isCurrent()) return;
+          const manual = manualArea(location, saved.id);
           if (!manual) throw new Error('Invalid saved location');
           setArea(manual);
+          void persist({
+            version: 1,
+            id: saved.id,
+            label,
+            center: manual.center,
+            resolvedAt: Date.now(),
+          });
           return;
         }
+        if (stored !== null) await persist(null);
       } catch {
         if (isCurrent()) {
           setRestoreError(true);
@@ -108,7 +181,7 @@ export function useDiscoverArea(userId: string) {
       controller.abort();
       mounted.current = false;
     };
-  }, [key, userId, restoreAttempt]);
+  }, [key, userId, restoreAttempt, persist]);
 
   const center = area?.device ? area.center : null;
   useEffect(() => {
@@ -122,32 +195,27 @@ export function useDiscoverArea(userId: string) {
     };
   }, [center]);
 
-  function apply(next: DiscoverArea) {
+  function apply(next: DiscoverArea, saved: SavedLocation | null = null) {
     changed.current = true;
     restoring.current?.abort();
     setRestoreError(false);
     setArea(next);
     setRevision((value) => value + 1);
-    if (!userId) return;
-    const write = (pendingWrites.get(key) ?? Promise.resolve()).then(async () => {
-      try {
-        if (next.placeId) await AsyncStorage.setItem(key, next.placeId);
-        else await AsyncStorage.removeItem(key);
-        if (mounted.current) setStorageError(false);
-      } catch {
-        if (mounted.current) setStorageError(true);
-      }
-    });
-    pendingWrites.set(key, write);
-    void write.then(() => {
-      if (pendingWrites.get(key) === write) pendingWrites.delete(key);
-    });
+    void persist(saved);
   }
 
-  function selectManual(location: ResolvedDiscoverLocation) {
+  function selectManual(location: ResolvedDiscoverLocation, searchLabel: string) {
     const manual = manualArea(location);
     if (!manual) return false;
-    apply(manual);
+    // Persist the user's own search label. Google's temporary Places cache
+    // allowance covers coordinates, and place IDs can be stored separately.
+    apply(manual, {
+      version: 1,
+      id: location.id,
+      label: searchLabel,
+      center: manual.center,
+      resolvedAt: Date.now(),
+    });
     return true;
   }
 

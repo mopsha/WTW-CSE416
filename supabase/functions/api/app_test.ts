@@ -1119,6 +1119,7 @@ Deno.test(
     let calls = 0;
     let blocked = false;
     let providerAvailable = true;
+    const sessionToken = 'discover-test-session';
     const prediction = (id: string, detail: string, types = ['locality']) => ({
       placePrediction: {
         placeId: id,
@@ -1135,7 +1136,9 @@ Deno.test(
           equal(new Headers(init.headers).get('X-Goog-Api-Key'), 'private-key');
           equal(url.includes('private-key'), false);
           if (url.endsWith('places:autocomplete')) {
-            equal(JSON.parse(String(init.body)).input, 'Springfield');
+            const body = JSON.parse(String(init.body));
+            equal(body.input, 'Springfield');
+            equal(body.sessionToken, sessionToken);
             return Response.json({
               suggestions: [
                 prediction('illinois', 'Illinois, USA'),
@@ -1147,7 +1150,10 @@ Deno.test(
               ],
             });
           }
-          const id = url.split('/').at(-1);
+          const detailsUrl = new URL(url);
+          const id = detailsUrl.pathname.split('/').at(-1);
+          equal(detailsUrl.searchParams.get('sessionToken'), sessionToken);
+          equal(new Headers(init.headers).get('X-Goog-FieldMask'), 'id,formattedAddress,location,types,attributions');
           return Response.json({
             id: id === 'wrong' ? 'another' : id,
             formattedAddress: ' Springfield, Illinois, USA ',
@@ -1177,21 +1183,27 @@ Deno.test(
         if (blocked) throw new ApiError(429, 'RATE_LIMITED', 'Request limit reached');
       },
       discoverLocations: {
-        suggest: (query, signal) => google.suggestDiscoverLocations(query, signal),
-        resolve: (id, signal) => google.resolveDiscoverLocation(id, signal),
+        suggest: (query, signal, token) => google.suggestDiscoverLocations(query, signal, token),
+        resolve: (id, signal, token) => google.resolveDiscoverLocation(id, signal, token),
       },
     });
     const headers = { authorization: 'Bearer test', 'content-type': 'application/json' };
     const suggest = (query: string, authenticated = true) =>
       app.request('/discover/locations', {
         method: 'POST',
-        body: JSON.stringify({ query }),
+        body: JSON.stringify({ query, sessionToken }),
         headers: authenticated ? headers : undefined,
       });
     equal((await suggest('Springfield', false)).status, 401);
     equal((await app.request('/discover/locations/illinois')).status, 401);
     equal((await suggest('long'.repeat(41))).status, 400);
     equal((await suggest('a'.repeat(2100))).status, 400);
+    equal((await app.request('/discover/locations', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ query: 'Boston', sessionToken: 'bad/token' }),
+    })).status, 400);
+    equal((await app.request('/discover/locations/illinois?sessionToken=', { headers })).status, 400);
     equal(charges, 0);
     equal(calls, 0);
     const result = await suggest('  Springfield ');
@@ -1203,7 +1215,7 @@ Deno.test(
       'Illinois, USA;Massachusetts, USA',
     );
     equal(calls, 1);
-    const resolve = (id: string) => app.request(`/discover/locations/${id}`, { headers });
+    const resolve = (id: string) => app.request(`/discover/locations/${id}?sessionToken=${sessionToken}`, { headers });
     const valid = await resolve('illinois');
     equal(valid.status, 200);
     equal((await valid.json()).location.label, 'Springfield, Illinois, USA');

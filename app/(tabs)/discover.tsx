@@ -292,8 +292,8 @@ function PlaceSheet({
 
 export default function DiscoverScreen() {
   const { session } = useAuth();
-  const userId = session?.user.id ?? '';
-  return <DiscoverFeed key={userId} userId={userId} />;
+  const userId = session?.user.id;
+  return userId ? <DiscoverFeed key={userId} userId={userId} /> : null;
 }
 function DiscoverFeed({ userId }: { userId: string }) {
   const [response, setResponse] = useState<{
@@ -726,8 +726,8 @@ function DiscoverFeed({ userId }: { userId: string }) {
           viewer={userId}
           restoreError={restoreError}
           onClose={() => setLocationOpen(false)}
-          onSelect={(location) => {
-            if (!selectManual(location)) return false;
+          onSelect={(location, searchLabel) => {
+            if (!selectManual(location, searchLabel)) return false;
             setOpen(null);
             setVisibleItems([]);
             return true;

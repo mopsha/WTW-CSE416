@@ -21,6 +21,12 @@ export function validDiscoverLocationId(value: unknown): value is string {
   return typeof value === 'string' && /^[A-Za-z0-9_-]{1,256}$/.test(value);
 }
 
+export function parseLocationSessionToken(value: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value === 'string' && /^[A-Za-z0-9_-]{1,36}$/.test(value)) return value;
+  throw new ApiError(400, 'INVALID_INPUT', 'Invalid location session token');
+}
+
 export function parseLocationQuery(body: unknown): string {
   const value = (body as { query?: unknown } | null)?.query;
   if (

@@ -471,23 +471,33 @@ export function createApiClient({
         'DELETE',
         `/groups/${encodeURIComponent(groupId)}/ideas/${encodeURIComponent(id)}`,
       ),
-    suggestDiscoverLocations: (query: string, viewer: string, signal: AbortSignal) =>
+    suggestDiscoverLocations: (
+      query: string,
+      viewer: string,
+      signal: AbortSignal,
+      sessionToken?: string,
+    ) =>
       withTimeout(
         (bounded) =>
           request<{ suggestions: DiscoverLocationSuggestion[] }>('POST', '/discover/locations', {
-            body: { query },
+            body: { query, sessionToken },
             viewer,
             signal: bounded,
           }),
         8000,
         signal,
       ),
-    resolveDiscoverLocation: (id: string, viewer: string, signal: AbortSignal) =>
+    resolveDiscoverLocation: (
+      id: string,
+      viewer: string,
+      signal: AbortSignal,
+      sessionToken?: string,
+    ) =>
       withTimeout(
         (bounded) =>
           request<{ location: ResolvedDiscoverLocation }>(
             'GET',
-            `/discover/locations/${encodeURIComponent(id)}`,
+            `/discover/locations/${encodeURIComponent(id)}${sessionToken ? `?sessionToken=${encodeURIComponent(sessionToken)}` : ''}`,
             { viewer, signal: bounded },
           ),
         8000,

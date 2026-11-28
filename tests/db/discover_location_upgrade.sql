@@ -11,7 +11,6 @@ select public.consume_provider_call(100);
 reset role;
 
 \ir ../../supabase/migrations/0061_discover_location_limit.sql
-\ir ../../supabase/migrations/0062_discover_location_provider_budget.sql
 
 set local role service_role;
 do $$
@@ -27,7 +26,7 @@ begin
   if public.consume_login_limit(array['client:discover-upgrade'],array[2]) is not null then
     raise exception 'Password quota did not count the pre-0061 reservation';
   end if;
-  for i in 1..60 loop
+  for i in 1..20 loop
     if not public.consume_user_limit('discover_location',u) then
       raise exception 'Early location quota denial at %',i;
     end if;
@@ -46,25 +45,34 @@ begin
   ) then
     raise exception 'Upgrade changed existing aggregate Google usage';
   end if;
-  if public.consume_location_provider_call(0) or public.consume_location_provider_call(9) then
+  if public.consume_location_provider_call(2000, 0) or public.consume_location_provider_call(0) or public.consume_location_provider_call(9) then
     raise exception 'A disabled or very small global cap admitted a location call';
   end if;
-  if not public.consume_location_provider_call(10) or public.consume_location_provider_call(10) then
+  if not public.consume_location_provider_call(10, 2000) or public.consume_location_provider_call(10, 2000) then
     raise exception 'Location allowance did not scale down with the global cap';
   end if;
-  for i in 2..10 loop
-    if not public.consume_location_provider_call(1000) then
+  for i in 2..150 loop
+    if not public.consume_location_provider_call(2000) then
       raise exception 'Early global location quota denial at %', i;
     end if;
   end loop;
-  if public.consume_location_provider_call(1000) or not public.consume_provider_call(100) then
+  if public.consume_location_provider_call(2000) or not public.consume_provider_call(2000) then
     raise exception 'Location quota grew with configuration or blocked a core reservation';
   end if;
   if not exists (
     select 1 from public.provider_usage
-    where provider = 'google' and day = utc_day and calls = 12 and location_calls = 10
+    where provider = 'google' and day = utc_day and calls = 152 and location_calls = 150
   ) then
     raise exception 'Provider usage did not count exactly the admitted calls';
+  end if;
+  delete from public.provider_usage where provider = 'google' and day = utc_day;
+  for i in 1..37 loop
+    if not public.consume_location_provider_call(2000, 37) then
+      raise exception 'Configured location budget exhausted early';
+    end if;
+  end loop;
+  if public.consume_location_provider_call(2000, 37) then
+    raise exception 'Configured location budget exceeded';
   end if;
   delete from public.provider_usage where provider = 'google' and day = utc_day;
   -- Core traffic can fill the entire aggregate budget.
@@ -77,8 +85,8 @@ begin
     raise exception 'A reservation exceeded the aggregate cap';
   end if;
   delete from public.provider_usage where provider = 'google' and day = utc_day;
-  if has_function_privilege('anon','public.consume_location_provider_call(integer)','execute')
-     or has_function_privilege('authenticated','public.consume_location_provider_call(integer)','execute') then
+  if has_function_privilege('anon','public.consume_location_provider_call(integer,integer)','execute')
+     or has_function_privilege('authenticated','public.consume_location_provider_call(integer,integer)','execute') then
     raise exception 'Untrusted role can spend the provider budget directly';
   end if;
 end $$;

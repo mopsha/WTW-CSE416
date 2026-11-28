@@ -90,7 +90,7 @@ jobs:
           PYDIAG
             exit "$result"
           fi
-      - name: Test the Discover location quota upgrade
+      - name: Test the 0061 Discover location upgrade and concurrent quotas
         timeout-minutes: 4
         shell: bash
         run: |

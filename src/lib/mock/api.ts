@@ -760,7 +760,9 @@ export async function mockFetch(url: string, init: RequestInit): Promise<Respons
     }
   }
   if (method === 'GET' && path.startsWith('/discover/locations/')) {
-    const hit = MOCK_LOCATIONS.find(({ id }) => id === path.slice('/discover/locations/'.length));
+    const hit = MOCK_LOCATIONS.find(
+      ({ id }) => id === path.split('?')[0]?.slice('/discover/locations/'.length),
+    );
     return hit
       ? json(200, {
           location: { id: hit.id, label: `${hit.label}, ${hit.detail}`, center: hit.center },

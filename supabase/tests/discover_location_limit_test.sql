@@ -9,14 +9,14 @@ do $$
 declare
  u uuid := 'd3333333-3333-4333-8333-333333333333';
 begin
- for i in 1..60 loop
+ for i in 1..20 loop
   if not public.consume_user_limit('discover_location',u) then
    raise exception 'Early location denial at %',i;
   end if;
  end loop;
  if public.consume_user_limit('discover_location',u) then raise exception 'Location quota exceeded'; end if;
 end $$;
-select 'ok 1 - location requests are limited to 60 per account per UTC day';
+select 'ok 1 - location requests are limited to 20 per account per UTC day';
 do $$
 declare
  u uuid := 'd3333333-3333-4333-8333-333333333333';
@@ -36,7 +36,7 @@ declare
  yesterday text := (today - 1)::text;
 begin
  insert into public.rate_limit_counters(scope,subject,bucket,calls) values
-  ('discover_location',u,yesterday,60),
+  ('discover_location',u,yesterday,20),
   ('discover_location',u,(today + 1)::text,1),
   ('discover',u,yesterday,1),
   ('discover_photo',u,yesterday,1),
@@ -48,7 +48,7 @@ begin
   raise exception 'Expired location quota was retained';
  end if;
  if (select calls from public.rate_limit_counters
-     where scope='discover_location' and subject=u and bucket=today::text) is distinct from 60
+     where scope='discover_location' and subject=u and bucket=today::text) is distinct from 20
     or not exists (select 1 from public.rate_limit_counters
      where scope='discover_location' and subject=u and bucket=(today + 1)::text) then
   raise exception 'Cleanup changed an active or future quota';
