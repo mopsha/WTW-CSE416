@@ -121,7 +121,7 @@ const s = StyleSheet.create({
     borderWidth: 0,
     borderRadius: radius.md,
     borderLeftWidth: 3,
-    borderLeftColor: colors.primary,
+    borderLeftColor: colors.secondaryAccent,
   },
   heading: { ...type.heading, color: colors.text },
   caption: { ...type.caption, color: colors.muted },
