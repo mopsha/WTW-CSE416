@@ -26,7 +26,7 @@ export function WinnerCard({
       <Card style={styles.winnerCard}>
         {place.photoUrl ? <PlacePhoto uri={place.photoUrl} style={styles.winnerPhoto} /> : null}
         <View style={styles.winnerInfo}>
-          <Text style={styles.crownText}>{badge}</Text>
+          <Text style={styles.winnerBadge}>{badge}</Text>
           <Text style={styles.winnerName} accessibilityRole="header">
             {place.name}
           </Text>
@@ -140,7 +140,7 @@ export function SmallResult({
 const styles = StyleSheet.create({
   winnerCard: { padding: 0, gap: 0, overflow: 'hidden' },
   winnerPhoto: { width: '100%', height: 190 },
-  crownText: { ...type.caption, fontFamily: fonts.semibold, color: colors.primary },
+  winnerBadge: { ...type.caption, fontFamily: fonts.semibold, color: colors.secondaryAccent },
   winnerInfo: { padding: space.lg, gap: space.sm },
   creditRow: { marginTop: 6, paddingHorizontal: 4 },
   credit: { fontFamily: fonts.medium, fontSize: 10, color: colors.muted },
