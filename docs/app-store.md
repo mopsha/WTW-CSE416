@@ -22,7 +22,7 @@ Sign-in Information fields, never in this file. (About 130 words.)
 > ranks them and names a winner.
 >
 > 1. Tap Log In, then "Log in with a password instead", and enter the review email and password.
-> 2. On the Picks tab, open the "Friday Dinner Crew" Pick that is already in progress.
+> 2. On the Picks tab, open the Food Pick under Active Picks and tap Start.
 > 3. Swipe Yes, Maybe or No on each place.
 > 4. Results show the top three and why. Vote for one to see the winner.
 > 5. On the winner, RSVP Going.
