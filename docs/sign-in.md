@@ -72,13 +72,15 @@ Code: `_shared/api/signIn.ts` (logic, tested in `tests/signIn.test.ts`), `api/si
 ## Setup checklist for Apple and Google (Mike)
 
 Both need a new EAS build: native sign-in doesn't work in Expo Go (Google) or without the
-entitlement (Apple). `app.config.ts` adds each provider to the build only when its env var is
-set, so builds stay exactly as before until then.
+entitlement (Apple). The env vars below turn each button on. Google's native setup is only added
+once its env var is set, but every iOS build already has the Sign In with Apple entitlement,
+because Expo applies the installed `expo-apple-authentication` plugin automatically.
 
 ### Sign in with Apple (iOS)
 
 1. In Apple Developer → Certificates, IDs & Profiles → Identifiers, open `edu.stonybrook.wtw` and
-   turn on **Sign In with Apple**. (EAS can also sync this capability on build.)
+   turn on **Sign In with Apple**. (EAS can also sync this capability on build.) Every iOS build
+   needs it, even with the button off.
 2. In Supabase → Authentication → Providers → **Apple**, enable it and set **Client IDs** to
    `edu.stonybrook.wtw`. Add `host.exp.Exponent` too if you want to test in Expo Go. A native
    app doesn't need the Services ID, key or secret.
